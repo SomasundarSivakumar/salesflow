@@ -126,6 +126,7 @@ function Editor({ name, config, record, onDone, initialProduct }) {
   const organization = useOrganization()
   const client = useQueryClient()
   const [status, setStatus] = useState('')
+  const heading = useRef(null)
   const attempt = useRef({ key: crypto.randomUUID(), values: null })
   const fields = name === 'products' && !record ? [...config.fields, decimal('opening_stock', '0.001')] : config.fields
   const defaults = Object.fromEntries(fields.map(spec => [
@@ -133,6 +134,9 @@ function Editor({ name, config, record, onDone, initialProduct }) {
       : spec.type === 'number' ? '0' : spec.type === 'checkbox' ? true : ''),
   ]))
   const { register, handleSubmit, getValues, formState } = useForm({ defaultValues: defaults })
+  useEffect(() => {
+    if (name === 'products') heading.current?.focus()
+  }, [name])
   async function save(values) {
     setStatus('')
     const body = Object.fromEntries(fields.map(spec => [spec.name,
@@ -151,8 +155,11 @@ function Editor({ name, config, record, onDone, initialProduct }) {
       onDone?.()
     } catch (error) { setStatus(error.message) }
   }
-  return <form className="panel editor" onSubmit={handleSubmit(save)}>
-    <h2>{config.formLabel || (config.singleton ? label(name) : record ? 'Edit record' : 'New ' + label(name))}</h2>
+  return <form className={`panel editor${name === 'products' ? ' product-editor' : ''}`} onSubmit={handleSubmit(save)}>
+    <h2 ref={heading} tabIndex={name === 'products' ? -1 : undefined}>
+      {name === 'products' ? (record ? 'Edit product' : 'Add product')
+        : config.formLabel || (config.singleton ? label(name) : record ? 'Edit record' : 'New ' + label(name))}
+    </h2>
     <div className="form-grid">{fields.map(spec =>
       <FormField key={spec.name} spec={spec} register={register} current={getValues(spec.name)} />)}</div>
     {name === 'products' && record && <div className="actions" aria-label="Product stock">
@@ -189,7 +196,7 @@ function Asset({ path, type, enabled }) {
       setStatus(data?.url ? '' : 'No image has been uploaded.')
     } catch (error) { setStatus(error.message) }
   }
-  return <section className="panel editor">
+  return <section className={`panel editor${type === 'image' ? ' product-editor' : ''}`}>
     <h2>{label(type)}</h2>
     {preview && <img className="asset-preview" src={preview} alt={label(type) + ' preview'} />}
     <button type="button" onClick={getPreview}>Load preview</button>
@@ -337,17 +344,17 @@ export function Module({ name, search }) {
     {config.asset && (editing || config.singleton) &&
       <Asset key={editing?.id ?? name} type={config.asset} enabled={writable}
         path={'/' + name + (editing ? '/' + editing.id : '') + '/' + config.asset} />}
-    {config.columns && !query.isPending && <section className={`panel list-card${name === 'orders' ? ' orders-list' : ''}`}>
+    {config.columns && !query.isPending && <section className={`panel list-card ${name}-list`}>
       <div className="list-heading"><h2>{label(name.replaceAll('-', ' '))}</h2>
         {canOrder && <Link className="primary" to="/orders?new=1"><Plus size={16}/> New order</Link>}
         {writable && !config.singleton && <button className={name === 'payments' ? undefined : 'primary'} onClick={() => setEditor(true)}>
-          <Plus size={16}/>{name === 'payments' ? 'Pay specific invoice' : 'Add record'}</button>}</div>
+          <Plus size={16}/>{name === 'payments' ? 'Pay specific invoice' : name === 'products' ? 'Add product' : 'Add record'}</button>}</div>
       <div ref={recordsScroll} className="table-scroll module-records" tabIndex={0} data-lenis-prevent
         role="region" aria-label={label(name.replaceAll('-', ' ')) + ' records'}><table role="table"><thead role="rowgroup"><tr role="row">
         {config.columns.map(column => <th role="columnheader" scope="col" key={column}>{columnLabel(column)}</th>)}
         {(canOrder || (name === 'outstanding' && canCollect) || ['invoices', 'payments'].includes(name) || (writable && !config.singleton && !config.createOnly)) && <th>Actions</th>}</tr></thead>
         <tbody role="rowgroup">{filtered.map(row => <tr role="row" key={row.id}>
-          {config.columns.map(column => <td role="cell" className="module-record-value" key={column}>
+          {config.columns.map(column => <td role="cell" className="module-record-value" data-column={column} key={column}>
             <span className="module-record-label" aria-hidden="true">{columnLabel(column)}</span>
             <span><DisplayCell name={column} value={row[column]} /></span>
           </td>)}

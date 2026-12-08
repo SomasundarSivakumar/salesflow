@@ -317,7 +317,13 @@ td.row-actions { flex-wrap: nowrap; }
   .mobile-menu { display: inline-flex; }
   .scrim { display: block; position: fixed; inset: 0; z-index: 9; border-radius: 0; background: #1d152d80; }
   .sidebar-toggle { display: none; }
-  .toolbar { padding: 10px 12px; flex-wrap: wrap; }
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px;
+    flex-wrap: wrap;
+  }
   .toolbar-search { width: 100%; order: 2; }
   .toolbar-search input { flex: 1; }
   .main { padding: 13px 12px 22px; }
@@ -332,6 +338,25 @@ td.row-actions { flex-wrap: nowrap; }
   .module-record-label { display: block; color: var(--muted); }
   .module-records td.row-actions { flex-wrap: wrap; }
   .module-records button, .module-records .button, .list-heading .primary, .pagination button { min-height: 44px; }
+  .products-list .module-records tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 8px;
+    padding: 10px 11px;
+  }
+  .products-list .module-records .module-record-value { display: block; padding-block: 3px; }
+  .products-list [data-column="name"], .products-list [data-column="sku"], .products-list .row-actions { grid-column: 1 / -1; }
+  .products-list [data-column="name"] { font-size: 1rem; font-weight: 750; }
+  .products-list [data-column="name"] .module-record-label { display: none; }
+  .products-list [data-column="sku"] .module-record-label { display: inline; margin-inline-end: 5px; }
+  .products-list [data-column="sku"] { color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+  .products-list .module-record-label { font-size: .73rem; }
+  .products-list .module-record-value > span:last-child { font-variant-numeric: tabular-nums; }
+  .products-list .row-actions { gap: 6px; margin-top: 5px; }
+  .products-list .row-actions > * { padding: 6px 10px; }
+  .product-editor { padding: 14px; }
+  .product-editor .form-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .product-editor input, .product-editor select, .product-editor button, .product-editor .button { min-height: 44px; }
+  .product-editor input, .product-editor select { min-width: 0; max-width: 100%; font-size: 1rem; }
 }
 @media (max-width: 480px) {
   .orders-list .order-row-actions { grid-template-columns: minmax(0, 1fr); gap: 6px; }
