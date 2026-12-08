@@ -9,6 +9,8 @@ import { label, rupees } from '../utils/format'
 import Loading from '../components/Loading'
 import Pagination from '../components/Pagination'
 import DailyCollection from './DailyCollection'
+import { useFeedback } from '../components/Feedback'
+import RecordDialog from '../components/RecordDialog'
 import OrderEntry, { EditOrder } from './OrderEntry'
 
 const field = (name, type = 'text', options = {}) => ({ name, type, ...options })
@@ -125,8 +127,7 @@ function FormField({ spec, register, prefix = '', current }) {
 function Editor({ name, config, record, onDone, initialProduct }) {
   const organization = useOrganization()
   const client = useQueryClient()
-  const [status, setStatus] = useState('')
-  const heading = useRef(null)
+  const { confirm, notify } = useFeedback()
   const attempt = useRef({ key: crypto.randomUUID(), values: null })
   const fields = name === 'products' && !record ? [...config.fields, decimal('opening_stock', '0.001')] : config.fields
   const defaults = Object.fromEntries(fields.map(spec => [
@@ -134,13 +135,14 @@ function Editor({ name, config, record, onDone, initialProduct }) {
       : spec.type === 'number' ? '0' : spec.type === 'checkbox' ? true : ''),
   ]))
   const { register, handleSubmit, getValues, formState } = useForm({ defaultValues: defaults })
-  useEffect(() => {
-    if (name === 'products') heading.current?.focus()
-  }, [name])
   async function save(values) {
-    setStatus('')
     const body = Object.fromEntries(fields.map(spec => [spec.name,
       values[spec.name] === '' && spec.optional ? (spec.name === 'hsn' ? '' : null) : values[spec.name]]))
+    const updating = config.singleton || Boolean(record)
+    const action = name === 'payments' ? 'Save payment' : updating ? 'Save changes' : 'Add record'
+    if (!await confirm({ title: `${action}?`, message: name === 'payments'
+      ? `Record ${rupees(body.amount)} against the selected invoice?`
+      : updating ? 'Apply these changes to this record?' : 'Save this new record?', action })) return
     const serialized = JSON.stringify(body)
     if (attempt.current.values && attempt.current.values !== serialized) attempt.current.key = crypto.randomUUID()
     attempt.current.values = serialized
@@ -151,15 +153,16 @@ function Editor({ name, config, record, onDone, initialProduct }) {
         key: name === 'payments' ? attempt.current.key : undefined,
       })
       void refreshRecords(client, organization.id, name)
-      setStatus('Saved.')
+      notify(name === 'payments' ? 'Payment saved.' : updating ? 'Changes saved.' : 'Record added.')
       onDone?.()
-    } catch (error) { setStatus(error.message) }
+    } catch (error) { notify(error.message, { error: true }) }
   }
-  return <form className={`panel editor${name === 'products' ? ' product-editor' : ''}`} onSubmit={handleSubmit(save)}>
-    <h2 ref={heading} tabIndex={name === 'products' ? -1 : undefined}>
+  return <form className={`panel editor${name === 'products' ? ' product-editor' : ''}`} aria-busy={formState.isSubmitting}
+    onSubmit={handleSubmit(save)}>
+    {!onDone && <h2>
       {name === 'products' ? (record ? 'Edit product' : 'Add product')
         : config.formLabel || (config.singleton ? label(name) : record ? 'Edit record' : 'New ' + label(name))}
-    </h2>
+    </h2>}
     <div className="form-grid">{fields.map(spec =>
       <FormField key={spec.name} spec={spec} register={register} current={getValues(spec.name)} />)}</div>
     {name === 'products' && record && <div className="actions" aria-label="Product stock">
@@ -170,23 +173,27 @@ function Editor({ name, config, record, onDone, initialProduct }) {
       {formState.isSubmitting && <span className="loading-spinner" aria-hidden="true"/>}
       {formState.isSubmitting ? 'Saving…' : 'Save'}
     </button>
-      {onDone && <button type="button" onClick={onDone}>Cancel</button>}
-      {status && <span role="status">{status}</span>}</div>
+      {onDone && <button type="button" disabled={formState.isSubmitting} onClick={onDone}>Cancel</button>}
+    </div>
   </form>
 }
 
 function Asset({ path, type, enabled }) {
   const organization = useOrganization()
+  const { confirm, notify } = useFeedback()
   const [preview, setPreview] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   async function upload(event) {
     event.preventDefault()
+    const body = new FormData(event.currentTarget)
+    if (!await confirm({ title: 'Save image?', message: 'Upload this image for the current record?', action: 'Save image' })) return
     setBusy(true); setStatus('')
     try {
-      const { data } = await api(path, { organization: organization.id, method: 'PUT', body: new FormData(event.currentTarget) })
+      const { data } = await api(path, { organization: organization.id, method: 'PUT', body })
       setPreview(data.url)
-    } catch (error) { setStatus(error.message) }
+      notify('Image saved.')
+    } catch (error) { notify(error.message, { error: true }) }
     finally { setBusy(false) }
   }
   async function getPreview() {
@@ -248,7 +255,7 @@ export function Module({ name, search }) {
   const [size, setSize] = useState(10)
   const recordsScroll = useRef(null)
   const [editor, setEditor] = useState(null)
-  const [status, setStatus] = useState('')
+  const { confirm, notify } = useFeedback()
   const [params, setParams] = useSearchParams()
   const [receipt, setReceipt] = useState(null)
   const [savingDelivery, setSavingDelivery] = useState(null)
@@ -264,7 +271,7 @@ export function Module({ name, search }) {
     setPage(1)
   }
   const queryPath = '/' + name + (listing ? '?' + new URLSearchParams({ page, limit: size, ...(term ? { q: term } : {}) }) : '')
-  const query = useData(queryPath, name !== 'reports' && !enteringOrder, Boolean(listing))
+  const query = useData(queryPath, name !== 'reports', Boolean(listing))
   const admin = ['Admin', 'Super Admin'].includes(organization.role)
   const canCollect = organization.role !== 'Salesperson'
   const writable = Boolean(config.fields) && (name === 'profile' ||
@@ -287,61 +294,67 @@ export function Module({ name, search }) {
   }, [query.isSuccess, query.isPlaceholderData, total, size])
   const columnLabel = column => config.labels?.[column] ||
     config.fields?.find(spec => spec.name === column)?.title || label(column.replace('_id', ''))
-  function close() { setEditor(null); if (params.has('new')) setParams({}) }
+  function close() { setEditor(null); if (params.has('new') || params.has('edit')) setParams({}) }
   async function updateDelivery(row) {
     const delivered = !row.delivered
+    const action = delivered ? 'Mark as delivered' : 'Mark as pending'
+    if (!await confirm({ title: `${action}?`, message: `${row.shop_name || 'Order'} · ${rupees(row.total)}`, action })) return
     setSavingDelivery(row.id)
-    setStatus('')
     try {
       await api(`/orders/${row.id}/delivery`, {
         organization: organization.id, method: 'PATCH', body: { delivered },
       })
       await refreshRecords(queryClient, organization.id, 'orders')
-      setStatus(delivered ? 'Order marked as delivered.' : 'Order marked as pending delivery.')
+      notify(delivered ? 'Order marked as delivered.' : 'Order marked as pending delivery.')
     } catch (error) {
-      setStatus(error.message)
+      notify(error.message, { error: true })
     } finally {
       setSavingDelivery(null)
     }
   }
   async function archive(row) {
-    if (!window.confirm('Archive this record?')) return
+    if (!await confirm({ title: 'Archive this record?', message: `${row.name || 'This record'} will be removed from the active list.`,
+      action: 'Archive', danger: true })) return
     try {
       await api('/' + name + '/' + row.id, { organization: organization.id, method: 'DELETE' })
       void refreshRecords(queryClient, organization.id, name)
-      setStatus('Record archived.')
-    } catch (error) { setStatus(error.message) }
+      notify('Record archived.')
+    } catch (error) { notify(error.message, { error: true }) }
   }
   async function deleteOrder(row) {
-    if (!window.confirm(`Delete this ${rupees(row.total)} order and return its items to stock?`)) return
+    if (!await confirm({ title: 'Delete order?', message: `${row.shop_name || 'Order'} · ${rupees(row.total)}. Its items will be returned to stock.`,
+      action: 'Delete order', danger: true })) return
     setDeletingOrder(row.id)
-    setStatus('')
     try {
       await api(`/orders/${row.id}`, { organization: organization.id, method: 'DELETE' })
       if (rows.length === 1 && page > 1) setPage(page - 1)
       await refreshRecords(queryClient, organization.id, 'orders')
-      setStatus('Order deleted. Items returned to stock.')
+      notify('Order deleted. Items returned to stock.')
     } catch (error) {
-      setStatus(error.message)
+      notify(error.message, { error: true })
     } finally {
       setDeletingOrder(null)
     }
   }
   if (name === 'reports') return <Export title="Orders and sales workbook" path="/reports" />
-  if (editOrderId) return <EditOrder key={editOrderId} id={editOrderId} />
-  if (enteringOrder) return <OrderEntry />
   return <div className="module">
+    {enteringOrder && <RecordDialog title={editOrderId ? 'Edit order' : 'New order'} onClose={close} wide>
+      {editOrderId ? <EditOrder key={editOrderId} id={editOrderId} /> : <OrderEntry />}
+    </RecordDialog>}
     {query.isPending && <Loading label="Loading records…" layout="records" />}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
-    {status && <p role="status">{status}</p>}
     {name === 'payments' && canCollect && <DailyCollection key={params.get('shop') || 'all'} initialShopId={params.get('shop')} />}
     {receipt && <Export key={receipt} path={'/payments/' + receipt + '/receipt'} title="Payment receipt PDF" />}
     {writable && config.singleton && query.isSuccess &&
       <Editor name={name} config={config} record={name === 'users' ? null : query.data?.data} />}
-    {writable && !config.singleton && (isNew || editing) &&
-      <Editor key={editing?.id ?? params.get('product') ?? 'new'} name={name} config={config} record={editing}
-        initialProduct={name === 'inventory' ? params.get('product') : null} onDone={close} />}
-    {config.asset && (editing || config.singleton) &&
+    {writable && !config.singleton && (isNew || editing) && !enteringOrder &&
+      <RecordDialog title={config.formLabel || (editing ? 'Edit ' : 'Add ') + (name === 'products' ? 'product' : label(name))} onClose={close}>
+        <Editor key={editing?.id ?? params.get('product') ?? 'new'} name={name} config={config} record={editing}
+          initialProduct={name === 'inventory' ? params.get('product') : null} onDone={close} />
+        {editing && config.asset && <Asset key={editing.id} type={config.asset} enabled={writable}
+          path={`/${name}/${editing.id}/${config.asset}`} />}
+      </RecordDialog>}
+    {config.asset && config.singleton &&
       <Asset key={editing?.id ?? name} type={config.asset} enabled={writable}
         path={'/' + name + (editing ? '/' + editing.id : '') + '/' + config.asset} />}
     {config.columns && !query.isPending && <section className={`panel list-card ${name}-list`}>

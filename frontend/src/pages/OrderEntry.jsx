@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Check, ChevronDown, Minus, Plus, Search, ShoppingCart, Store, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Minus, Plus, Search, ShoppingCart, Store, Trash2 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import Loading from '../components/Loading'
+import { useFeedback } from '../components/Feedback'
 import Pagination from '../components/Pagination'
 import { refreshRecords, useData, useDebouncedSearch, useOrganization } from '../hooks/data'
 import { api } from '../services/api'
@@ -44,6 +45,7 @@ function OrderOptions({ resource, shop, cart, select, updateLine, removeLine, or
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
+  const results = useRef(null)
   const term = useDebouncedSearch(search.trim())
   const params = new URLSearchParams({ sort: 'name', direction: 'asc', page, limit: size })
   if (term) params.set('q', term)
@@ -51,9 +53,14 @@ function OrderOptions({ resource, shop, cart, select, updateLine, removeLine, or
   const query = useData('/' + resource + '?' + params, true, true)
   const updating = search.trim() !== term || query.isPlaceholderData
   const records = query.data?.data ?? []
+  useEffect(() => {
+    if (results.current) results.current.scrollTop = 0
+  }, [page, size, term])
   return <>
     <SearchBox label={products ? 'Search product name or SKU' : 'Search shop name'} search={search}
       update={value => { setSearch(value); setPage(1) }} />
+    <div ref={results} className={`picker-results${products ? ' product-picker-results' : ''}`} tabIndex={0}
+      role="region" aria-label={products ? 'Product results' : 'Shop results'} data-lenis-prevent>
     {query.isPending && <Loading label={products ? 'Loading products…' : 'Loading shops…'} />}
     {query.isError && <p role="alert" className="error">{query.error.message}</p>}
     {!query.isPending && !query.isError &&
@@ -83,6 +90,7 @@ function OrderOptions({ resource, shop, cart, select, updateLine, removeLine, or
           </button>
         })}
       </div> : <p className="muted">{products ? 'No products found.' : 'No shops found.'}</p>)}
+    </div>
     {query.isSuccess && <Pagination page={page} size={size} total={query.data.meta?.total ?? records.length} busy={updating}
       onPage={setPage} onSize={value => { setSize(value); setPage(1) }} />}
   </>
@@ -101,6 +109,7 @@ export default function OrderEntry({ orderId, original }) {
   const organization = useOrganization()
   const client = useQueryClient()
   const navigate = useNavigate()
+  const { confirm, notify } = useFeedback()
   const [shop, setShop] = useState(original?.shop ?? null)
   const [pickingShop, setPickingShop] = useState(!original)
   const [cart, setCart] = useState(original?.items ?? [])
@@ -112,14 +121,16 @@ export default function OrderEntry({ orderId, original }) {
   const editVersion = useRef(original?.version)
   const originalItems = useRef(original?.items)
   const submitting = useRef(false)
+  const cartPanel = useRef(null)
   const canDiscount = organization.role !== 'Salesperson'
   const itemCount = cart.reduce((count, item) => count + Number(item.quantity || 0), 0)
   const subtotal = cart.reduce((amount, item) =>
     amount + Number(item.product.effective_price ?? item.product.price) * Number(item.quantity || 0) - Number(item.discount || 0), 0)
 
-  function selectShop(nextShop) {
+  async function selectShop(nextShop) {
     if (shop && nextShop.id !== shop.id) {
-      if ((cart.length || Number(payment) > 0) && !window.confirm('Change shop and clear the current order items and payment?')) return
+      if ((cart.length || Number(payment) > 0) && !await confirm({ title: 'Change shop?',
+        message: 'This will clear the current order items and payment.', action: 'Change shop' })) return
       setCart([])
       setPayment('')
       setMethod('cash')
@@ -163,33 +174,36 @@ export default function OrderEntry({ orderId, original }) {
       initial_payment: payment || '0',
       method,
     }
+    submitting.current = true
+    const action = orderId ? 'Save changes' : 'Save order'
+    if (!await confirm({ title: `${action}?`, message: `${shop.name} · ${quantityFormat.format(itemCount)} units`, action })) {
+      submitting.current = false
+      return
+    }
     const payload = JSON.stringify(body)
     if (attempt.current.payload && attempt.current.payload !== payload) attempt.current.key = makeKey()
     attempt.current.payload = payload
-    submitting.current = true
     setSaving(true)
     try {
       const { data } = await api(orderId ? `/orders/${orderId}/edit` : '/orders', {
         organization: organization.id, method: orderId ? 'PUT' : 'POST', body, key: orderId ? undefined : attempt.current.key,
       })
       void refreshRecords(client, organization.id, 'orders')
+      notify(orderId ? 'Order changes saved.' : 'Order saved.')
       navigate('/invoices/' + data.invoice_id)
     } catch (failure) {
-      setError(failure.message)
+      notify(failure.message, { error: true })
       setSaving(false)
       submitting.current = false
     }
   }
 
-  return <form className="order-entry" onSubmit={save} onInvalid={event => {
+  return <form className={`order-entry${pickingShop ? ' order-shop-choosing' : ''}`} aria-busy={saving} onSubmit={save} onInvalid={event => {
     const details = event.target.closest('details')
     if (details) details.open = true
   }}>
-    <Link className="order-back" to="/orders" aria-disabled={saving} onClick={event => { if (saving) event.preventDefault() }}>
-      <ArrowLeft size={17} /> Orders
-    </Link>
-    <fieldset disabled={saving} className="order-entry-fields">
-      <section className="panel order-section order-shop">
+    <fieldset disabled={saving} className="order-entry-fields" data-lenis-prevent>
+      <section className={`panel order-section order-shop${shop && !pickingShop ? ' order-shop-pinned' : ''}`}>
         <div className="order-section-heading">
           <h2>Shop</h2>
           {shop && !orderId && <button type="button" onClick={() => setPickingShop(value => !value)}>{pickingShop ? 'Done' : 'Change'}</button>}
@@ -203,7 +217,7 @@ export default function OrderEntry({ orderId, original }) {
           <OrderOptions key={shop.id} resource="products" shop={shop} cart={cart} select={addProduct}
             updateLine={updateLine} removeLine={removeLine} originalItems={originalItems.current} />
         </section>
-        <section className="panel order-section order-cart" id="order-cart">
+        <section ref={cartPanel} className="panel order-section order-cart" id="order-cart">
           <div className="order-section-heading"><h2>Order items</h2><ShoppingCart size={19} aria-hidden="true"/></div>
           {!cart.length && <p className="muted">Add products to start the order.</p>}
           {cart.map(({ product, quantity, discount }) => <div className="order-cart-row" key={product.id}>
@@ -235,7 +249,10 @@ export default function OrderEntry({ orderId, original }) {
     {shop && !pickingShop && <div className="order-savebar">
       {error && <p className="error" role="alert">{error}</p>}
       <div className="order-savebar-row">
-        <a className="order-summary" href="#order-cart">
+        <a className="order-summary" href="#order-cart" onClick={event => {
+          event.preventDefault()
+          cartPanel.current?.scrollIntoView({ block: 'start' })
+        }}>
           <strong>{quantityFormat.format(itemCount)} units · {rupees(subtotal)}</strong>
           <small>Estimated subtotal before GST</small>
         </a>

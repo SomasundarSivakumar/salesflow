@@ -9,6 +9,8 @@ import { supabase } from '../services/api'
 import { useUI } from '../stores/ui'
 import { Invoice, Module, modules } from '../pages/Modules'
 import Loading from '../components/Loading'
+import { FeedbackProvider } from '../components/Feedback'
+import NotificationBell from '../components/NotificationBell'
 
 const Dashboard = lazy(() => import('../pages/Dashboard'))
 const groups = [
@@ -32,6 +34,8 @@ export default function Workspace({ organization, organizations, onSelect, email
     : groups.flatMap(([, links]) => links).find(([, path]) => path === location.pathname)?.[0] || 'Invoice'
   const [search, setSearch] = useState('')
   const content = useRef(null)
+  const menuButton = useRef(null)
+  const { menuOpen, closeMenu } = ui
   const admin = ['Admin', 'Super Admin'].includes(organization.role)
   const brandWords = organization.name.trim().replace(/([a-z])([A-Z])/g, '$1 $2').split(/\s+/)
   const brandInitials = brandWords.slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
@@ -43,15 +47,27 @@ export default function Workspace({ organization, organizations, onSelect, email
     return () => lenis.destroy()
   }, [])
   useEffect(() => {
+    if (!menuOpen) return
+    function onEscape(event) {
+      if (event.key !== 'Escape') return
+      closeMenu()
+      menuButton.current?.focus()
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [menuOpen, closeMenu])
+  useEffect(() => {
     if (enteringOrder || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const context = gsap.context(() => gsap.fromTo(content.current, { opacity: 0, y: 8 },
       { opacity: 1, y: 0, duration: .24, ease: 'power2.out', clearProps: 'transform' }))
     return () => context.revert()
   }, [location.pathname, enteringOrder])
   return <OrganizationContext.Provider value={organization}>
+    <FeedbackProvider>
     <div className={ui.collapsed ? 'workspace compact' : 'workspace'}>
-      {ui.menuOpen && <button className="scrim" onClick={ui.closeMenu} aria-label="Close navigation" />}
-      <aside aria-label="Main navigation" className={ui.menuOpen ? 'sidebar open' : 'sidebar'}>
+      <button type="button" className={menuOpen ? 'scrim open' : 'scrim'} tabIndex={menuOpen ? 0 : -1}
+        onClick={closeMenu} aria-label="Close navigation" />
+      <aside id="workspace-navigation" aria-label="Main navigation" className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <Link className="brand" to="/" aria-label={organization.name + ' dashboard'} title={organization.name} onClick={ui.closeMenu}>
           <span className="monogram brand-mark" aria-hidden="true">{brandInitials}</span>
           <span className="side-text brand-name">{organization.name}</span>
@@ -71,7 +87,8 @@ export default function Workspace({ organization, organizations, onSelect, email
       </aside>
       <div className="content">
         <header className="toolbar">
-          <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={ui.toggleMenu}><Menu size={20}/></button>
+          <button ref={menuButton} type="button" className="icon-button mobile-menu" aria-label="Open navigation"
+            aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={ui.toggleMenu}><Menu size={20}/></button>
           <h1>{title}</h1>
           {organizations.length > 1 && <select aria-label="Organization" value={organization.id} onChange={e => onSelect(e.target.value)}>
             {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -79,6 +96,7 @@ export default function Workspace({ organization, organizations, onSelect, email
           {!enteringOrder && <label className="toolbar-search"><Search size={18}/><input aria-label="Search this page" placeholder="Search this page…"
             value={search} onChange={event => setSearch(event.target.value)} /></label>}
           {!enteringOrder && organization.role !== 'Accountant' && <Link className="primary new-order" to="/orders?new=1"><Plus size={16}/> New order</Link>}
+          <NotificationBell onNavigate={() => setSearch('')} />
         </header>
         <main ref={content} className="main">
           <Suspense fallback={<Loading label="Loading page…" layout="dashboard" />}><Routes>
@@ -91,6 +109,7 @@ export default function Workspace({ organization, organizations, onSelect, email
         </main>
       </div>
     </div>
+    </FeedbackProvider>
   </OrganizationContext.Provider>
 }
 
