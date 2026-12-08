@@ -17,7 +17,7 @@ export function useData(path, enabled = true, keepPrevious = false) {
 
 const affected = {
   orders: ['orders', 'invoices', 'payments', 'inventory', 'products', 'outstanding', 'dashboard', 'notifications'],
-  payments: ['payments', 'invoices', 'outstanding', 'dashboard', 'notifications'],
+  payments: ['payments', 'orders', 'invoices', 'outstanding', 'dashboard', 'notifications'],
   inventory: ['inventory', 'products', 'dashboard'],
   products: ['products', 'inventory', 'dashboard'],
   shops: ['shops', 'outstanding', 'dashboard'],

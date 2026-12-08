@@ -41,7 +41,7 @@ async def rate_limit(request: Request, call_next):
 
 
 app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings().cors_origins.split(",") if x.strip()],
-                   allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                    allow_headers=["Authorization", "Content-Type", "X-Organization-ID", "Idempotency-Key"])
 app.include_router(api)
 

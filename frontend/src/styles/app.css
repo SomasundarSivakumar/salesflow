@@ -9,6 +9,7 @@
 }
 
 :root {
+  color-scheme: light;
   font-family: "Plus Jakarta Sans", sans-serif;
   color: #21183b;
   background: #f6f4fa;
@@ -27,25 +28,6 @@
   --lavender: linear-gradient(135deg, #faf7fd 0%, #e2d9ef 52%, #a293ba 100%);
   --shadow: 0 8px 23px #36244b12;
   --display: "Tusker Grotesk", "Plus Jakarta Sans", sans-serif;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  color: #f0eafa;
-  background: #1a1424;
-  --page: #1a1424;
-  --top: #231b30;
-  --card: #271f34;
-  --ink: #f0eafa;
-  --heading: #f5edff;
-  --muted: #cabbdc;
-  --accent: #76559e;
-  --button: #3b2d4f;
-  --line: #4b3b60;
-  --grid: #655278;
-  --chart: #b596dc;
-  --track: #ad93c14d;
-  --lavender: linear-gradient(135deg, #352743, #4c3863 68%, #584474);
-  --shadow: 0 8px 23px #0004;
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
@@ -197,7 +179,6 @@ p { margin: .65rem 0; }
   background: linear-gradient(to bottom, var(--title-ink) 40%, color-mix(in srgb, var(--title-ink) 68%, transparent));
   background-clip: text; color: transparent;
 }
-[data-theme="dark"] .dashboard-title-text { --title-ink: #e7d8ff; }
 @media (forced-colors: active) {
   .dashboard-title-text { background: none; color: CanvasText; }
 }
@@ -228,12 +209,35 @@ p { margin: .65rem 0; }
 .low-stock { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
 .muted { color: var(--muted); font-size: .86rem; }
 .error { color: #b33965; }
-[data-theme="dark"] .error { color: #ff9dbd; }
 .module { display: grid; gap: 16px; }
 .list-heading, .actions, .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .list-heading { justify-content: space-between; margin-bottom: 13px; }
 .list-heading h2 { margin: 0; }
-.table-scroll { overflow-x: auto; }
+.table-scroll { max-height: min(61dvh, 640px); overflow: auto; overscroll-behavior: contain; }
+.table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--card); box-shadow: 0 1px var(--line); }
+.module-record-label { display: none; }
+.order-shop-name { font-weight: 750; }
+.orders-list th, .orders-list td { padding-block: 10px; }
+.order-row-actions { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px; }
+.order-row-actions > button { min-width: 9rem; }
+.order-row-actions button, .order-row-actions .button { padding: 6px 9px; font-size: .8rem; white-space: nowrap; }
+.order-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.order-secondary-actions .button, .order-secondary-actions .order-delete { background: transparent; }
+.order-edit-lock { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.order-edit-lock svg { flex-shrink: 0; }
+.delivery-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--badge-edge);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--badge-top), var(--badge-face));
+  box-shadow: inset 0 1px 0 #ffffff80, 0 2px 0 var(--badge-edge), 0 4px 6px #1a142b29;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.delivery-badge.is-delivered { color: #124d35; --badge-top: #effff5; --badge-face: #b9edcf; --badge-edge: #69ad87; }
+.delivery-badge.is-pending { color: #6d4305; --badge-top: #fff9ea; --badge-face: #ffdfa1; --badge-edge: #c59a56; }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: .88rem; }
 th, td { border-bottom: 1px solid var(--line); padding: 12px 9px; }
 th { color: var(--muted); }
@@ -242,6 +246,17 @@ td.row-actions { flex-wrap: nowrap; }
 .reference-field { display: grid; gap: 5px; }
 .checkbox { display: flex; align-items: center; }
 .editor .actions, .pagination { margin-top: 15px; }
+.collection-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.collection-heading h2 { margin-bottom: 4px; }
+.collection-panel p { margin: 5px 0; }
+.collection-panel button, .collection-panel input, .collection-panel select { min-height: 44px; }
+.collection-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.collection-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; border: 0; margin: 9px 0; padding: 0; }
+.pagination, .pagination-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pagination { justify-content: space-between; }
+.pagination label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: .82rem; }
+.pagination select { width: auto; min-height: 44px; }
+.pagination-controls { font-size: .82rem; }
 .asset-preview { max-width: min(260px, 100%); max-height: 180px; object-fit: contain; display: block; margin-bottom: 10px; }
 .auth-shell, .center { min-height: 100dvh; display: grid; place-items: center; padding: 18px; }
 .auth-card { width: min(100%, 425px); padding: 30px; }
@@ -306,8 +321,22 @@ td.row-actions { flex-wrap: nowrap; }
   .toolbar-search { width: 100%; order: 2; }
   .toolbar-search input { flex: 1; }
   .main { padding: 13px 12px 22px; }
+  .module .list-card { min-width: 0; padding: 14px; }
+  .module-records { padding: 2px; }
+  .module-records table { display: block; position: relative; }
+  .module-records thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .module-records tbody { display: grid; gap: 8px; }
+  .module-records tbody tr { display: grid; border: 1px solid var(--line); border-radius: 12px; padding: 5px 10px; }
+  .module-records td { border: 0; padding: 5px 0; min-width: 0; overflow-wrap: anywhere; }
+  .module-records .module-record-value { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+  .module-record-label { display: block; color: var(--muted); }
+  .module-records td.row-actions { flex-wrap: wrap; }
+  .module-records button, .module-records .button, .list-heading .primary, .pagination button { min-height: 44px; }
 }
 @media (max-width: 480px) {
+  .orders-list .order-row-actions { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .orders-list .order-row-actions > button { min-width: 0; }
+  .orders-list .order-secondary-actions { justify-content: flex-end; }
   .loading-dashboard .loading-placeholders { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .loading-placeholder { min-height: 110px; padding: 16px; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

@@ -1,6 +1,6 @@
 # SalesFlow
 
-SalesFlow is a multi-tenant sales, stock, and invoicing workspace. The React dashboard uses a lavender Bento layout, responsive navigation, and an optional dark theme. FastAPI handles business operations. Supabase provides PostgreSQL, Auth, private Storage, and Realtime.
+SalesFlow is a multi-tenant sales, stock, and invoicing workspace. The React dashboard uses a lavender Bento layout and responsive navigation. FastAPI handles business operations. Supabase provides PostgreSQL, Auth, private Storage, and Realtime.
 
 ## Set up Supabase
 
@@ -32,6 +32,8 @@ python -m uvicorn app.main:app --reload
 ```
 
 Set `MIGRATION_DATABASE_URL` when running Alembic and `DATABASE_URL` for the runtime role. Leave the migration URL out of the deployed API service. The API exposes Swagger at `http://localhost:8000/docs` and process health at `/health`.
+
+For local startup with a Supabase Auth connectivity check, run `python run_local.py` from `backend/` in a terminal with outbound HTTPS access. On Windows, use `..\.venv\tools\python.exe run_local.py` if Python is installed there. The launcher loads the Supabase signing keys before serving requests when using asymmetric signing.
 
 From `frontend/`:
 

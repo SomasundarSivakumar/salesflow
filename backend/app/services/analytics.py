@@ -63,7 +63,7 @@ def dashboard(ctx, start: date | None, end: date | None):
     quantity = func.sum(t.order_items.c.quantity)
     best = select(t.order_items.c.product_id, t.order_items.c.name, money_text(quantity, "quantity")).select_from(
         t.order_items.join(t.orders, t.order_items.c.order_id == t.orders.c.id)
-    ).where(ctx.scope(t.order_items), between(t.orders, start, end)).group_by(
+    ).where(ctx.scope(t.order_items), ctx.scope(t.orders), between(t.orders, start, end)).group_by(
         t.order_items.c.product_id, t.order_items.c.name
     ).order_by(quantity.desc(), t.order_items.c.product_id).limit(8)
     day = func.date(func.timezone(settings().app_timezone, t.orders.c.created_at))

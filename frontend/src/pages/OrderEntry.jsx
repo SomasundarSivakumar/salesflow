@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, ChevronDown, Minus, Plus, Search, ShoppingCart, Store, Trash2 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import Loading from '../components/Loading'
+import Pagination from '../components/Pagination'
 import { refreshRecords, useData, useDebouncedSearch, useOrganization } from '../hooks/data'
 import { api } from '../services/api'
 import { rupees } from '../utils/format'
@@ -21,17 +22,35 @@ function SearchBox({ label, search, update }) {
   </label>
 }
 
-function OrderOptions({ resource, shop, cart, select }) {
+function OrderQuantity({ product, quantity, update, remove, disabled = false, validate = false }) {
+  const count = Number(quantity)
+  const stock = Number(product.stock)
+  const change = value => update(String(Math.round(value * 1000) / 1000))
+  return <div className="order-quantity">
+    <button type="button" aria-label={'Decrease quantity of ' + product.name} disabled={disabled}
+      onClick={() => count <= 1 ? remove() : change(count - 1)}><Minus size={17}/></button>
+    <input type="number" inputMode="decimal" step={validate ? '0.001' : 'any'}
+      min={validate ? '0.001' : undefined} max={validate ? stock : undefined} required={validate}
+      disabled={disabled} value={quantity} aria-label={'Quantity for ' + product.name}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }}
+      onFocus={event => event.target.select()} onChange={event => update(event.target.value)} />
+    <button type="button" aria-label={'Increase quantity of ' + product.name} disabled={disabled || count >= stock}
+      onClick={() => change(Math.min(stock, count + 1))}><Plus size={17}/></button>
+  </div>
+}
+
+function OrderOptions({ resource, shop, cart, select, updateLine, removeLine, originalItems = [] }) {
   const products = resource === 'products'
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
   const term = useDebouncedSearch(search.trim())
-  const params = new URLSearchParams({ sort: 'name', direction: 'asc', page, limit: products ? 12 : 8 })
+  const params = new URLSearchParams({ sort: 'name', direction: 'asc', page, limit: size })
   if (term) params.set('q', term)
   if (shop) params.set('shop_id', shop.id)
   const query = useData('/' + resource + '?' + params, true, true)
+  const updating = search.trim() !== term || query.isPlaceholderData
   const records = query.data?.data ?? []
-  const pages = Math.ceil((query.data?.meta?.total || 0) / Number(params.get('limit')))
   return <>
     <SearchBox label={products ? 'Search product name or SKU' : 'Search shop name'} search={search}
       update={value => { setSearch(value); setPage(1) }} />
@@ -39,47 +58,59 @@ function OrderOptions({ resource, shop, cart, select }) {
     {query.isError && <p role="alert" className="error">{query.error.message}</p>}
     {!query.isPending && !query.isError &&
       (records.length ? <div className={products ? 'order-catalog' : 'order-shops'}>
-        {records.map(record => {
-          const count = Number(cart?.find(line => line.product.id === record.id)?.quantity || 0)
+        {records.map(entry => {
+          const original = originalItems.find(item => item.product.id === entry.id)
+          const record = original ? { ...entry, ...original.product, stock: Number(entry.stock) + Number(original.quantity) } : entry
+          const line = cart?.find(item => item.product.id === record.id)
           const stock = Number(record.stock)
-          const available = products && stock > count && (count > 0 || cart.length < 100)
+          const available = products && stock > 0 && cart.length < 100
           return products ? <article className="order-product" key={record.id}>
             <div className="order-product-info">
               <strong>{record.name}</strong>
               <small>{record.sku} · {stock > 0 ? quantityFormat.format(stock) + ' in stock' : 'Out of stock'}</small>
               <b>{rupees(record.effective_price ?? record.price)}</b>
             </div>
-            <button type="button" className="order-add" aria-label={'Add ' + record.name}
-              disabled={!available || query.isPlaceholderData} onClick={() => select(record)}>
-              <Plus size={17} />{count > 0 ? <span className="order-add-count">{quantityFormat.format(count)}</span> : 'Add'}
-            </button>
+            {line ? <OrderQuantity product={record} quantity={line.quantity} disabled={updating}
+              update={quantity => updateLine(record.id, { product: record, quantity })} remove={() => removeLine(record.id)} /> :
+              <button type="button" className="order-add" aria-label={'Add ' + record.name}
+              disabled={!available || updating} onClick={() => select(record)}>
+              <Plus size={17} />Add
+            </button>}
           </article> : <button type="button" className="order-shop-option" key={record.id}
-            disabled={query.isPlaceholderData} onClick={() => select(record)}>
+            disabled={updating} onClick={() => select(record)}>
             <Store size={20} aria-hidden="true"/>
             <span><strong>{record.name}</strong>{record.address && <small>{record.address}</small>}</span>
           </button>
         })}
       </div> : <p className="muted">{products ? 'No products found.' : 'No shops found.'}</p>)}
-    {pages > 1 && <div className="order-pages">
-      <button type="button" disabled={page <= 1 || query.isPlaceholderData} onClick={() => setPage(current => current - 1)}>Previous</button>
-      <span>{page} / {pages}</span>
-      <button type="button" disabled={page >= pages || query.isPlaceholderData} onClick={() => setPage(current => current + 1)}>Next</button>
-    </div>}
+    {query.isSuccess && <Pagination page={page} size={size} total={query.data.meta?.total ?? records.length} busy={updating}
+      onPage={setPage} onSize={value => { setSize(value); setPage(1) }} />}
   </>
 }
 
-export default function OrderEntry() {
+export function EditOrder({ id }) {
+  const query = useData(`/orders/${id}/edit`)
+  if (query.isPending) return <Loading label="Loading order…" />
+  if (query.isError) return <section className="panel order-section">
+    <p className="error" role="alert">{query.error.message}</p><Link className="button" to="/orders">Back to orders</Link>
+  </section>
+  return <OrderEntry key={id} orderId={id} original={query.data.data} />
+}
+
+export default function OrderEntry({ orderId, original }) {
   const organization = useOrganization()
   const client = useQueryClient()
   const navigate = useNavigate()
-  const [shop, setShop] = useState(null)
-  const [pickingShop, setPickingShop] = useState(true)
-  const [cart, setCart] = useState([])
+  const [shop, setShop] = useState(original?.shop ?? null)
+  const [pickingShop, setPickingShop] = useState(!original)
+  const [cart, setCart] = useState(original?.items ?? [])
   const [payment, setPayment] = useState('')
   const [method, setMethod] = useState('cash')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const attempt = useRef({ key: makeKey(), payload: '' })
+  const editVersion = useRef(original?.version)
+  const originalItems = useRef(original?.items)
   const submitting = useRef(false)
   const canDiscount = organization.role !== 'Salesperson'
   const itemCount = cart.reduce((count, item) => count + Number(item.quantity || 0), 0)
@@ -101,7 +132,8 @@ export default function OrderEntry() {
   function addProduct(product) {
     setCart(items => {
       const current = items.find(item => item.product.id === product.id)
-      if (!current) return [...items, { product, quantity: String(Math.min(1, Number(product.stock))), discount: '' }]
+      if (!current) return [...items, { product, quantity: String(Math.min(1, Number(product.stock))),
+        discount: originalItems.current?.find(item => item.product.id === product.id)?.discount ?? '' }]
       const quantity = Math.min(Number(product.stock), Number(current.quantity || 0) + 1)
       return items.map(item => item === current ? { ...item, product, quantity: String(Math.round(quantity * 1000) / 1000) } : item)
     })
@@ -109,6 +141,10 @@ export default function OrderEntry() {
 
   function updateLine(id, change) {
     setCart(items => items.map(item => item.product.id === id ? { ...item, ...change } : item))
+  }
+
+  function removeLine(id) {
+    setCart(items => items.filter(item => item.product.id !== id))
   }
 
   async function save(event) {
@@ -120,9 +156,10 @@ export default function OrderEntry() {
       setError('Check the quantity for ' + invalid.product.name + '.')
       return
     }
-    const body = {
+    const items = cart.map(item => ({ product_id: item.product.id, quantity: item.quantity, discount: item.discount || '0' }))
+    const body = orderId ? { items, version: editVersion.current } : {
       shop_id: shop.id,
-      items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity, discount: item.discount || '0' })),
+      items,
       initial_payment: payment || '0',
       method,
     }
@@ -132,7 +169,9 @@ export default function OrderEntry() {
     submitting.current = true
     setSaving(true)
     try {
-      const { data } = await api('/orders', { organization: organization.id, method: 'POST', body, key: attempt.current.key })
+      const { data } = await api(orderId ? `/orders/${orderId}/edit` : '/orders', {
+        organization: organization.id, method: orderId ? 'PUT' : 'POST', body, key: orderId ? undefined : attempt.current.key,
+      })
       void refreshRecords(client, organization.id, 'orders')
       navigate('/invoices/' + data.invoice_id)
     } catch (failure) {
@@ -153,7 +192,7 @@ export default function OrderEntry() {
       <section className="panel order-section order-shop">
         <div className="order-section-heading">
           <h2>Shop</h2>
-          {shop && <button type="button" onClick={() => setPickingShop(value => !value)}>{pickingShop ? 'Done' : 'Change'}</button>}
+          {shop && !orderId && <button type="button" onClick={() => setPickingShop(value => !value)}>{pickingShop ? 'Done' : 'Change'}</button>}
         </div>
         {shop && <div className="order-selected-shop"><Check size={18} aria-hidden="true"/><strong>{shop.name}</strong></div>}
         {pickingShop && <OrderOptions resource="shops" select={selectShop} />}
@@ -161,32 +200,25 @@ export default function OrderEntry() {
       {shop && !pickingShop && <div className="order-workarea">
         <section className="panel order-section">
           <div className="order-section-heading"><h2>Products</h2></div>
-          <OrderOptions key={shop.id} resource="products" shop={shop} cart={cart} select={addProduct} />
+          <OrderOptions key={shop.id} resource="products" shop={shop} cart={cart} select={addProduct}
+            updateLine={updateLine} removeLine={removeLine} originalItems={originalItems.current} />
         </section>
         <section className="panel order-section order-cart" id="order-cart">
           <div className="order-section-heading"><h2>Order items</h2><ShoppingCart size={19} aria-hidden="true"/></div>
           {!cart.length && <p className="muted">Add products to start the order.</p>}
           {cart.map(({ product, quantity, discount }) => <div className="order-cart-row" key={product.id}>
             <div className="order-item-name"><strong>{product.name}</strong><small>{rupees(product.effective_price ?? product.price)} per unit</small></div>
-            <div className="order-quantity">
-              <button type="button" aria-label={'Decrease quantity of ' + product.name} disabled={Number(quantity) <= 1}
-                onClick={() => updateLine(product.id, { quantity: String(Math.round((Number(quantity) - 1) * 1000) / 1000) })}><Minus size={17}/></button>
-              <input type="number" inputMode="decimal" step="0.001" min="0.001" max={product.stock} required value={quantity}
-                aria-label={'Quantity for ' + product.name} onChange={event => updateLine(product.id, { quantity: event.target.value })}/>
-              <button type="button" aria-label={'Increase quantity of ' + product.name} disabled={Number(quantity) >= Number(product.stock)}
-                onClick={() => updateLine(product.id, {
-                  quantity: String(Math.round(Math.min(Number(product.stock), Number(quantity) + 1) * 1000) / 1000),
-                })}><Plus size={17}/></button>
-            </div>
+            <OrderQuantity product={product} quantity={quantity} validate
+              update={quantity => updateLine(product.id, { quantity })} remove={() => removeLine(product.id)} />
             <button type="button" className="order-remove" aria-label={'Remove ' + product.name}
-              onClick={() => setCart(items => items.filter(item => item.product.id !== product.id))}><Trash2 size={17}/></button>
+              onClick={() => removeLine(product.id)}><Trash2 size={17}/></button>
             {canDiscount && <details className="order-discount">
               <summary>{Number(discount) > 0 ? 'Discount ' + rupees(discount) : 'Add discount'}</summary>
               <label>Discount (INR)<input type="number" min="0" step="0.01" inputMode="decimal" value={discount}
                 onChange={event => updateLine(product.id, { discount: event.target.value })}/></label>
             </details>}
           </div>)}
-          {cart.length > 0 && <details className="order-payment">
+          {!orderId && cart.length > 0 && <details className="order-payment">
             <summary>Payment collected {Number(payment) > 0 && '· ' + rupees(payment)} <ChevronDown size={16} /></summary>
             <div className="order-payment-fields">
               <label>Amount received (INR)<input type="number" min="0" step="0.01" inputMode="decimal" placeholder="0"
@@ -208,7 +240,7 @@ export default function OrderEntry() {
           <small>Estimated subtotal before GST</small>
         </a>
         <button type="submit" className="primary" disabled={saving || !cart.length}>
-          {saving && <span className="loading-spinner" aria-hidden="true"/>}{saving ? 'Saving…' : 'Save order'}
+          {saving && <span className="loading-spinner" aria-hidden="true"/>}{saving ? 'Saving…' : orderId ? 'Save changes' : 'Save order'}
         </button>
       </div>
     </div>}

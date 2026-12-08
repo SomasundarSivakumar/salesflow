@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowRightFromLine, Bell, Boxes, ChartNoAxesCombined, ClipboardList, Coins, FileSpreadsheet,
-  LayoutDashboard, Menu, Moon, Package, Plus, Receipt, Search, Settings, Store, Sun, Target, Users } from 'lucide-react'
+  LayoutDashboard, Menu, Package, Plus, Receipt, Search, Settings, Store, Target, Users } from 'lucide-react'
 import gsap from 'gsap'
 import Lenis from 'lenis'
 import { OrganizationContext, useRealtime } from '../hooks/data'
@@ -25,9 +25,10 @@ export default function Workspace({ organization, organizations, onSelect, email
   useRealtime(organization.id)
   const ui = useUI()
   const location = useLocation()
+  const orderParams = new URLSearchParams(location.search)
   const enteringOrder = organization.role !== 'Accountant' && location.pathname === '/orders'
-    && new URLSearchParams(location.search).has('new')
-  const title = enteringOrder ? 'New order'
+    && (orderParams.has('new') || orderParams.has('edit'))
+  const title = enteringOrder ? (orderParams.has('edit') ? 'Edit order' : 'New order')
     : groups.flatMap(([, links]) => links).find(([, path]) => path === location.pathname)?.[0] || 'Invoice'
   const [search, setSearch] = useState('')
   const content = useRef(null)
@@ -37,19 +38,16 @@ export default function Workspace({ organization, organizations, onSelect, email
   const allowed = path => (organization.role !== 'Salesperson' || !['/payments', '/reports'].includes(path))
     && (admin || path !== '/users')
   useEffect(() => {
-    document.documentElement.dataset.theme = ui.dark ? 'dark' : 'light'
-  }, [ui.dark])
-  useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const lenis = new Lenis({ autoRaf: true, anchors: true })
     return () => lenis.destroy()
   }, [])
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (enteringOrder || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const context = gsap.context(() => gsap.fromTo(content.current, { opacity: 0, y: 8 },
-      { opacity: 1, y: 0, duration: .24, ease: 'power2.out' }))
+      { opacity: 1, y: 0, duration: .24, ease: 'power2.out', clearProps: 'transform' }))
     return () => context.revert()
-  }, [location.pathname])
+  }, [location.pathname, enteringOrder])
   return <OrganizationContext.Provider value={organization}>
     <div className={ui.collapsed ? 'workspace compact' : 'workspace'}>
       {ui.menuOpen && <button className="scrim" onClick={ui.closeMenu} aria-label="Close navigation" />}
@@ -80,8 +78,6 @@ export default function Workspace({ organization, organizations, onSelect, email
           </select>}
           {!enteringOrder && <label className="toolbar-search"><Search size={18}/><input aria-label="Search this page" placeholder="Search this page…"
             value={search} onChange={event => setSearch(event.target.value)} /></label>}
-          <button className="icon-button" title="Toggle theme" aria-label="Toggle theme" aria-pressed={ui.dark} onClick={ui.toggleTheme}>
-            {ui.dark ? <Sun size={19}/> : <Moon size={19}/>}</button>
           {!enteringOrder && organization.role !== 'Accountant' && <Link className="primary new-order" to="/orders?new=1"><Plus size={16}/> New order</Link>}
         </header>
         <main ref={content} className="main">

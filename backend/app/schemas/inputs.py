@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
 PositiveMoney = Annotated[Decimal, Field(gt=0, max_digits=16, decimal_places=2)]
@@ -58,6 +58,10 @@ class Item(Input):
     discount: Money = Decimal(0)
 
 
+class OrderDelivery(Input):
+    delivered: StrictBool
+
+
 class Order(Input):
     shop_id: UUID
     items: list[Item] = Field(min_length=1, max_length=100)
@@ -65,8 +69,19 @@ class Order(Input):
     method: Method = "cash"
 
 
+class OrderEdit(Input):
+    items: list[Item] = Field(min_length=1, max_length=100)
+    version: datetime
+
+
 class Payment(Input):
     invoice_id: UUID
+    amount: PositiveMoney
+    method: Method
+
+
+class ShopCollection(Input):
+    shop_id: UUID
     amount: PositiveMoney
     method: Method
 

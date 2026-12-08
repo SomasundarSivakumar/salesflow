@@ -1,17 +1,21 @@
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select, text
 
-from app.dependencies.access import ADMIN, FINANCE, Tenant, engine, identity, memberships, tenant
+from app.core.config import settings
+from app.dependencies.access import ADMIN, FINANCE, SALES, Tenant, engine, identity, memberships, tenant
 from app.models import tables as t
 from app.schemas import inputs as s
 from app.services.analytics import dashboard, outstanding
 from app.services.files import export_orders, image_upload, invoice_filename, invoice_pdf, payment_pdf, put, signed
-from app.services.finance import adjust, audit, create_order, create_payment
+from app.services.finance import (
+    adjust, audit, collect_payment, create_order, create_payment, delete_order, edit_order, editable_order, order_edit_enabled,
+)
 
 api = APIRouter(prefix="/api/v1")
 Context = Annotated[Tenant, Depends(tenant, scope="function")]
@@ -89,15 +93,48 @@ def resource(path, table, schema=None, *, search=None, read=None, create_schema=
                 statement = statement.where(table.c[field] == value)
         if sort not in {"created_at", "updated_at", search, "day"} or sort not in table.c:
             raise HTTPException(422, "Unsupported sort field")
+        if table is t.orders:
+            exported = ctx.query(t.audit).where(
+                t.audit.c.entity_id == t.invoices.c.id, t.audit.c.action == "invoice.exported",
+            ).exists()
+            invoice = ctx.query(t.invoices).where(t.invoices.c.order_id == t.orders.c.id)
+            shop_name = invoice.with_only_columns(t.invoices.c.shop_snapshot["name"].astext).scalar_subquery()
+            statement = statement.add_columns(
+                shop_name.label("shop_name"),
+                invoice.where(t.invoices.c.received > 0).exists().label("payment_recorded"),
+                invoice.where(exported).exists().label("invoice_exported"),
+            )
+            if q:
+                delivery = case((t.orders.c.delivered, "Delivered"), else_="Pending delivery")
+                statement = statement.where(or_(*(cast(column, String).icontains(q, autoescape=True)
+                    for column in (shop_name, delivery, table.c.total, table.c.tax, table.c.initial_payment, table.c.created_at))))
+        elif table is t.payments:
+            shop_name = select(t.shops.c.name).where(t.shops.c.organization_id == ctx.id,
+                                                     t.shops.c.id == t.payments.c.shop_id).scalar_subquery()
+            statement = statement.add_columns(shop_name.label("shop_name"))
+            if q:
+                statement = statement.where(or_(*(cast(column, String).icontains(q, autoescape=True)
+                    for column in (shop_name, table.c.method, table.c.amount, table.c.created_at))))
+        elif q and not search:
+            searchable = {
+                t.prices: ("shop_id", "product_id", "price"), t.targets: ("day", "amount"),
+            }.get(table, ())
+            if searchable:
+                statement = statement.where(or_(*(cast(table.c[field], String).icontains(q, autoescape=True)
+                                                  for field in searchable)))
         column = table.c[sort]
         data, count = paginated(ctx, statement.order_by(column.desc() if direction == "desc" else column.asc(),
                                                         table.c.id), page, limit)
         if table is t.products and ctx.role == "Salesperson":
             for row in data:
                 row.pop("cost", None)
-        if table is t.orders and ctx.role == "Salesperson":
-            for row in data:
-                row.pop("estimated_profit", None)
+        if table is t.orders:
+            if ctx.role == "Salesperson":
+                for row in data:
+                    row.pop("estimated_profit", None)
+            return result(data, page=page, limit=limit, total=count,
+                          order_edit_enabled=ctx.role in SALES and order_edit_enabled(ctx),
+                          order_delete_enabled=ctx.role in ADMIN)
         return result(data, page=page, limit=limit, total=count)
 
     api.add_api_route(path, listing, methods=["GET"], name=f"List {table.name}")
@@ -176,19 +213,86 @@ def order(data: s.Order, key: Key, ctx: Context):
     return result(row)
 
 
+@api.patch("/orders/{row_id}/delivery")
+def order_delivery(row_id: UUID, data: s.OrderDelivery, ctx: Context):
+    ctx.require(SALES)
+    ctx.lock()
+    # The runtime role has column-level permission for delivery changes.
+    changed = ctx.db.scalar(text("""
+        UPDATE public.orders SET delivered = :delivered
+        WHERE organization_id = :organization_id AND id = :row_id AND archived_at IS NULL AND delivered <> :delivered
+        RETURNING id
+    """), {"delivered": data.delivered, "organization_id": ctx.id, "row_id": row_id})
+    if changed is None:
+        ctx.find(t.orders, row_id)
+    else:
+        audit(ctx, "order.delivered" if data.delivered else "order.delivery_pending", row_id)
+    return result({"id": row_id, "delivered": data.delivered})
+
+
+@api.get("/orders/{row_id}/edit")
+def order_for_edit(row_id: UUID, ctx: Context):
+    ctx.require(SALES)
+    ctx.lock()
+    order, invoice, items, products = editable_order(ctx, row_id)
+    return result({
+        "version": invoice["updated_at"],
+        "shop": {"id": order["shop_id"], "name": invoice["shop_snapshot"]["name"]},
+        "items": [{"quantity": item["quantity"], "discount": item["discount"], "product": {
+            "id": item["product_id"], "name": item["name"], "effective_price": item["unit_price"],
+            "stock": products[item["product_id"]]["stock"] + item["quantity"],
+        }} for item in items],
+    })
+
+
+@api.put("/orders/{row_id}/edit")
+def update_order(row_id: UUID, data: s.OrderEdit, ctx: Context):
+    return result({"invoice_id": edit_order(ctx, row_id, data)})
+
+
+@api.delete("/orders/{row_id}")
+def remove_order(row_id: UUID, ctx: Context):
+    delete_order(ctx, row_id)
+    return result({"id": row_id})
+
+
 @api.post("/payments", status_code=201)
 def payment(data: s.Payment, key: Key, ctx: Context):
     return result(create_payment(ctx, key, data))
+
+
+@api.post("/payments/collect", status_code=201)
+def collection(data: s.ShopCollection, key: Key, ctx: Context):
+    return result(collect_payment(ctx, key, data))
+
+
+@api.get("/payments/today")
+def collected_today(ctx: Context):
+    ctx.require(FINANCE)
+    zone = ZoneInfo(settings().app_timezone)
+    today = datetime.now(zone).date()
+    start = datetime.combine(today, time.min, zone)
+    end = datetime.combine(today + timedelta(days=1), time.min, zone)
+    payments = t.payments
+    amount, count = ctx.db.execute(select(func.coalesce(func.sum(payments.c.amount), 0), func.count()).where(
+        ctx.scope(payments), payments.c.created_at >= start, payments.c.created_at < end,
+    )).one()
+    return result({"date": today, "amount": amount, "count": count})
 
 
 @api.post("/payments/{row_id}/receipt")
 def receipt(row_id: UUID, ctx: Context):
     ctx.require(FINANCE)
     entry = ctx.find(t.payments, row_id)
-    invoice_id = ctx.db.scalar(ctx.query(t.allocations).with_only_columns(t.allocations.c.invoice_id)
-                               .where(t.allocations.c.payment_id == row_id))
-    invoice = ctx.find(t.invoices, invoice_id)
-    content = payment_pdf(entry, invoice, invoice["company_snapshot"])
+    invoices, allocations = t.invoices, t.allocations
+    rows = ctx.db.execute(select(invoices, allocations.c.amount.label("applied_amount")).join(
+        allocations, (allocations.c.invoice_id == invoices.c.id) & (allocations.c.organization_id == invoices.c.organization_id),
+    ).where(ctx.scope(invoices), ctx.scope(allocations), allocations.c.payment_id == row_id)
+        .order_by(invoices.c.created_at, invoices.c.id)).mappings().all()
+    if not rows:
+        raise HTTPException(404, "No invoices found for this payment")
+    invoice = rows[0]
+    content = payment_pdf(entry, invoice, invoice["company_snapshot"], rows)
     path = f"{ctx.id}/{row_id}-{uuid4().hex}.pdf"
     url = put("payment-receipts", path, content, "application/pdf")
     audit(ctx, "payment.receipt_exported", row_id)
@@ -214,8 +318,16 @@ def metrics(ctx: Context, start: date | None = None, end: date | None = None):
 
 
 @api.get("/outstanding")
-def balances(ctx: Context, page: int = Query(1, ge=1), limit: int = Query(25, ge=1, le=100)):
+def balances(ctx: Context, page: int = Query(1, ge=1), limit: int = Query(25, ge=1, le=100),
+             q: str = Query("", max_length=120), shop_id: UUID | None = None):
     query = outstanding(ctx)
+    if shop_id:
+        query = query.where(t.shops.c.id == shop_id)
+    if q:
+        totals = query.subquery()
+        query = select(totals).where(or_(totals.c.name.icontains(q, autoescape=True),
+                                       cast(totals.c.amount, String).icontains(q, autoescape=True)))
+        query = query.order_by(totals.c.amount.desc(), totals.c.id)
     rows, count = paginated(ctx, query, page, limit)
     return result(rows, page=page, limit=limit, total=count)
 
@@ -288,6 +400,7 @@ def details(row_id: UUID, ctx: Context):
 
 @api.post("/invoices/{row_id}/pdf")
 def document(row_id: UUID, ctx: Context, paper: str = Query("a4", pattern="^(a4|thermal)$")):
+    ctx.lock()
     invoice = ctx.find(t.invoices, row_id)
     content = invoice_pdf(ctx, invoice, paper)
     filename = invoice_filename(invoice, paper)

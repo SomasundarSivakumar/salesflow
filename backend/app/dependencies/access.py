@@ -27,11 +27,15 @@ def jwks(issuer):
     return jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
 
 
-def identity(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    config = settings()
-    issuer = config.supabase_jwt_issuer or (
+def supabase_issuer(config):
+    return config.supabase_jwt_issuer or (
         config.supabase_url.rstrip("/") + "/auth/v1" if config.supabase_url else ""
     )
+
+
+def identity(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    config = settings()
+    issuer = supabase_issuer(config)
     if not issuer:
         raise HTTPException(503, "Supabase Auth is not configured")
     if not credentials:

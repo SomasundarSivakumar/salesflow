@@ -253,15 +253,19 @@ def invoice_pdf(ctx, invoice, paper):
     return output.getvalue()
 
 
-def payment_pdf(payment, invoice, company):
+def payment_pdf(payment, invoice, company, allocations=()):
     output = BytesIO()
     styles = getSampleStyleSheet()
     fields = [
-        company["name"], f"Receipt {payment['id']}", f"Invoice {invoice['number']}",
+        company["name"], f"Receipt {payment['id']}",
         f"Shop {invoice['shop_snapshot']['name']}", f"Payment method {payment['method']}",
         f"Received INR {payment['amount']:,.2f}",
         str(payment["created_at"].astimezone(ZoneInfo(settings().app_timezone)).date()),
     ]
+    if len(allocations) > 1:
+        fields.extend(f"Invoice {row['number']} — INR {row['applied_amount']:,.2f}" for row in allocations)
+    else:
+        fields.insert(2, f"Invoice {invoice['number']}")
     SimpleDocTemplate(output, pagesize=A4).build([
         Paragraph("Payment receipt", styles["Heading1"]),
         *(Paragraph(escape(value), styles["BodyText"]) for value in fields),

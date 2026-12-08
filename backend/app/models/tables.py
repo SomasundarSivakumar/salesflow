@@ -81,6 +81,7 @@ orders = table(
     "orders", *reference("shop_id", "shops"), string("idempotency_key", 128),
     string("request_hash", 64), amount("subtotal"), amount("discount"), amount("tax"), amount("total"),
     amount("estimated_profit"), amount("initial_payment"), unique("idempotency_key"),
+    Column("delivered", Boolean, nullable=False, server_default=text("false")), archive=True,
 )
 order_items = table(
     "order_items", *reference("order_id", "orders"), *reference("product_id", "products"),
@@ -91,7 +92,7 @@ invoices = table(
     "invoices", *reference("order_id", "orders"), *reference("shop_id", "shops"), string("number", 80),
     Column("shop_snapshot", JSONB, nullable=False), Column("company_snapshot", JSONB, nullable=False),
     amount("subtotal"), amount("discount"), amount("tax"), amount("total"), amount("received", "0"),
-    CheckConstraint("received >= 0 AND received <= total"), unique("order_id"), unique("number"),
+    CheckConstraint("received >= 0 AND received <= total"), unique("order_id"), unique("number"), archive=True,
 )
 invoice_items = table(
     "invoice_items", *reference("invoice_id", "invoices"), *reference("product_id", "products"),

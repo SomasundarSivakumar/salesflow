@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Download, ExternalLink, Plus, Trash2 } from 'lucide-react'
+import { Download, ExternalLink, Lock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { refreshRecords, useData, useDebouncedSearch, useOrganization } from '../hooks/data'
 import { api } from '../services/api'
 import { label, rupees } from '../utils/format'
 import Loading from '../components/Loading'
-import OrderEntry from './OrderEntry'
+import Pagination from '../components/Pagination'
+import DailyCollection from './DailyCollection'
+import OrderEntry, { EditOrder } from './OrderEntry'
 
 const field = (name, type = 'text', options = {}) => ({ name, type, ...options })
 const ref = (name, source) => field(name, 'reference', { source })
@@ -30,11 +32,12 @@ export const modules = {
     fields: [field('name'), address, gstin, field('phone', 'tel', { optional: true })] },
   'shop-prices': { columns: ['shop_id', 'product_id', 'price'], archive: true, fields: [shop, product, price] },
   taxes: { columns: ['name', 'rate'], search: true, archive: true, fields: [field('name'), decimal('rate', '0.0001', { max: 100 })] },
-  orders: { columns: ['shop_id', 'total', 'tax', 'initial_payment', 'created_at'] },
+  orders: { columns: ['shop_name', 'total', 'tax', 'initial_payment', 'delivered', 'created_at'],
+    labels: { shop_name: 'Shop', delivered: 'Delivery', created_at: 'Order date' } },
   invoices: { columns: ['number', 'shop_snapshot', 'total', 'received', 'created_at'],
     labels: { shop_snapshot: 'Shop name' }, search: true },
-  payments: { columns: ['shop_id', 'method', 'amount', 'created_at'], createOnly: true,
-    fields: [ref('invoice_id', 'invoices'), decimal('amount'), method] },
+  payments: { columns: ['shop_name', 'method', 'amount', 'created_at'], labels: { shop_name: 'Shop' }, createOnly: true,
+    formLabel: 'Pay a specific invoice', fields: [ref('invoice_id', 'invoices'), decimal('amount'), method] },
   inventory: { columns: ['product_id', 'quantity', 'reason', 'created_at'], search: true, createOnly: true,
     fields: [product, decimal('quantity', '0.001', { signed: true }), field('reason')] },
   outstanding: { columns: ['name', 'amount'] },
@@ -52,9 +55,20 @@ const moneyFields = new Set(['price', 'cost', 'unit_price', 'total', 'received',
 const references = { shop_id: 'shops', product_id: 'products' }
 const stockForm = productId => '/inventory?' + new URLSearchParams({ new: '1', product: productId })
 
+function orderEditLock(row) {
+  if (row.delivered) return 'Already delivered'
+  if (row.payment_recorded) return 'Payment recorded'
+  if (row.invoice_exported) return 'Invoice PDF exported'
+  return null
+}
+
 function DisplayCell({ name, value }) {
+  if (name === 'shop_name') return <strong className="order-shop-name">{value || 'Shop unavailable'}</strong>
   if (references[name] && value) return <ReferenceLabel name={name} value={value} />
   if (name === 'shop_snapshot') return value?.name || '—'
+  if (name === 'delivered') return <span className={`delivery-badge ${value ? 'is-delivered' : 'is-pending'}`}>
+    {value ? 'Delivered' : 'Pending delivery'}
+  </span>
   if (value == null) return '—'
   if (moneyFields.has(name)) return rupees(value)
   if (name === 'created_at') return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
@@ -75,7 +89,10 @@ function SelectReference({ spec, input }) {
   const term = useDebouncedSearch(search.trim())
   const query = useData('/' + spec.source + '?limit=100' + (term ? '&q=' + encodeURIComponent(term) : ''), true, true)
   const entries = query.data?.data || []
-  for (const row of entries) recognized.current.set(row.id, row.name || row.number)
+  for (const row of entries) {
+    const shopName = spec.source === 'invoices' ? row.shop_snapshot?.name : null
+    recognized.current.set(row.id, shopName ? `${row.number} · ${shopName}` : row.name || row.number)
+  }
   return <div className="reference-field">
     <input type="search" aria-label={'Find ' + label(spec.name.replace('_id', ''))} value={search} placeholder="Filter options…"
       onChange={event => setSearch(event.target.value)} />
@@ -84,7 +101,7 @@ function SelectReference({ spec, input }) {
       <option value="">{query.isPending ? 'Loading…' : 'Select'}</option>
       {selected && !entries.some(row => row.id === selected) &&
         <option value={selected}>{recognized.current.get(selected) || selected}</option>}
-      {entries.map(row => <option key={row.id} value={row.id}>{row.name || row.number}</option>)}
+      {entries.map(row => <option key={row.id} value={row.id}>{recognized.current.get(row.id)}</option>)}
     </select>
     {query.isError && <small className="error">{query.error.message}</small>}
   </div>
@@ -221,26 +238,65 @@ export function Module({ name, search }) {
   const organization = useOrganization()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
+  const recordsScroll = useRef(null)
   const [editor, setEditor] = useState(null)
   const [status, setStatus] = useState('')
   const [params, setParams] = useSearchParams()
   const [receipt, setReceipt] = useState(null)
+  const [savingDelivery, setSavingDelivery] = useState(null)
+  const [deletingOrder, setDeletingOrder] = useState(null)
   const listing = config.columns && name !== 'users'
   const canOrder = name === 'orders' && organization.role !== 'Accountant'
-  const enteringOrder = canOrder && params.has('new')
+  const editOrderId = canOrder ? params.get('edit') : null
+  const enteringOrder = canOrder && (params.has('new') || editOrderId)
   const term = useDebouncedSearch(search.trim())
-  const queryPath = '/' + name + (listing ? '?' + new URLSearchParams({ page: term ? 1 : page, ...(config.search && term ? { q: term } : {}) }) : '')
+  const [pageSearch, setPageSearch] = useState(term)
+  if (pageSearch !== term) {
+    setPageSearch(term)
+    setPage(1)
+  }
+  const queryPath = '/' + name + (listing ? '?' + new URLSearchParams({ page, limit: size, ...(term ? { q: term } : {}) }) : '')
   const query = useData(queryPath, name !== 'reports' && !enteringOrder, Boolean(listing))
   const admin = ['Admin', 'Super Admin'].includes(organization.role)
+  const canCollect = organization.role !== 'Salesperson'
   const writable = Boolean(config.fields) && (name === 'profile' ||
     (name === 'users' ? organization.role === 'Super Admin'
       : name === 'payments' ? organization.role !== 'Salesperson' : admin))
   const isNew = editor === true || (name === 'inventory' && params.has('new'))
   const editing = typeof editor === 'object' && editor !== null ? editor : null
   const rows = config.columns ? (query.data?.data ?? []) : []
-  const filtered = config.search ? rows : rows.filter(row => config.columns.some(name =>
-    String(row[name] ?? '').toLowerCase().includes(search.toLowerCase())))
+  const matches = listing ? rows : rows.filter(row => config.columns.some(column =>
+    String(row[column] ?? '').toLowerCase().includes(term.toLowerCase())))
+  const filtered = listing ? matches : matches.slice((page - 1) * size, page * size)
+  const total = listing ? query.data?.meta?.total ?? 0 : matches.length
+  useEffect(() => {
+    if (recordsScroll.current) recordsScroll.current.scrollTop = 0
+  }, [page, size, term])
+  useEffect(() => {
+    if (query.isSuccess && !query.isPlaceholderData) {
+      setPage(current => Math.min(current, Math.max(1, Math.ceil(total / size))))
+    }
+  }, [query.isSuccess, query.isPlaceholderData, total, size])
+  const columnLabel = column => config.labels?.[column] ||
+    config.fields?.find(spec => spec.name === column)?.title || label(column.replace('_id', ''))
   function close() { setEditor(null); if (params.has('new')) setParams({}) }
+  async function updateDelivery(row) {
+    const delivered = !row.delivered
+    setSavingDelivery(row.id)
+    setStatus('')
+    try {
+      await api(`/orders/${row.id}/delivery`, {
+        organization: organization.id, method: 'PATCH', body: { delivered },
+      })
+      await refreshRecords(queryClient, organization.id, 'orders')
+      setStatus(delivered ? 'Order marked as delivered.' : 'Order marked as pending delivery.')
+    } catch (error) {
+      setStatus(error.message)
+    } finally {
+      setSavingDelivery(null)
+    }
+  }
   async function archive(row) {
     if (!window.confirm('Archive this record?')) return
     try {
@@ -249,12 +305,29 @@ export function Module({ name, search }) {
       setStatus('Record archived.')
     } catch (error) { setStatus(error.message) }
   }
+  async function deleteOrder(row) {
+    if (!window.confirm(`Delete this ${rupees(row.total)} order and return its items to stock?`)) return
+    setDeletingOrder(row.id)
+    setStatus('')
+    try {
+      await api(`/orders/${row.id}`, { organization: organization.id, method: 'DELETE' })
+      if (rows.length === 1 && page > 1) setPage(page - 1)
+      await refreshRecords(queryClient, organization.id, 'orders')
+      setStatus('Order deleted. Items returned to stock.')
+    } catch (error) {
+      setStatus(error.message)
+    } finally {
+      setDeletingOrder(null)
+    }
+  }
   if (name === 'reports') return <Export title="Orders and sales workbook" path="/reports" />
+  if (editOrderId) return <EditOrder key={editOrderId} id={editOrderId} />
   if (enteringOrder) return <OrderEntry />
   return <div className="module">
     {query.isPending && <Loading label="Loading records…" layout="records" />}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
     {status && <p role="status">{status}</p>}
+    {name === 'payments' && canCollect && <DailyCollection key={params.get('shop') || 'all'} initialShopId={params.get('shop')} />}
     {receipt && <Export key={receipt} path={'/payments/' + receipt + '/receipt'} title="Payment receipt PDF" />}
     {writable && config.singleton && query.isSuccess &&
       <Editor name={name} config={config} record={name === 'users' ? null : query.data?.data} />}
@@ -264,17 +337,42 @@ export function Module({ name, search }) {
     {config.asset && (editing || config.singleton) &&
       <Asset key={editing?.id ?? name} type={config.asset} enabled={writable}
         path={'/' + name + (editing ? '/' + editing.id : '') + '/' + config.asset} />}
-    {config.columns && !query.isPending && <section className="panel list-card">
+    {config.columns && !query.isPending && <section className={`panel list-card${name === 'orders' ? ' orders-list' : ''}`}>
       <div className="list-heading"><h2>{label(name.replaceAll('-', ' '))}</h2>
         {canOrder && <Link className="primary" to="/orders?new=1"><Plus size={16}/> New order</Link>}
-        {writable && !config.singleton && <button className="primary" onClick={() => setEditor(true)}><Plus size={16}/> Add record</button>}</div>
-      <div className="table-scroll"><table><thead><tr>{config.columns.map(column => <th key={column}>
-        {config.labels?.[column] || config.fields?.find(spec => spec.name === column)?.title || label(column.replace('_id', ''))}</th>)}
-        {(['invoices', 'payments'].includes(name) || (writable && !config.singleton && !config.createOnly)) && <th>Actions</th>}</tr></thead>
-        <tbody>{filtered.map(row => <tr key={row.id}>
-          {config.columns.map(column => <td key={column}><DisplayCell name={column} value={row[column]} /></td>)}
+        {writable && !config.singleton && <button className={name === 'payments' ? undefined : 'primary'} onClick={() => setEditor(true)}>
+          <Plus size={16}/>{name === 'payments' ? 'Pay specific invoice' : 'Add record'}</button>}</div>
+      <div ref={recordsScroll} className="table-scroll module-records" tabIndex={0} data-lenis-prevent
+        role="region" aria-label={label(name.replaceAll('-', ' ')) + ' records'}><table role="table"><thead role="rowgroup"><tr role="row">
+        {config.columns.map(column => <th role="columnheader" scope="col" key={column}>{columnLabel(column)}</th>)}
+        {(canOrder || (name === 'outstanding' && canCollect) || ['invoices', 'payments'].includes(name) || (writable && !config.singleton && !config.createOnly)) && <th>Actions</th>}</tr></thead>
+        <tbody role="rowgroup">{filtered.map(row => <tr role="row" key={row.id}>
+          {config.columns.map(column => <td role="cell" className="module-record-value" key={column}>
+            <span className="module-record-label" aria-hidden="true">{columnLabel(column)}</span>
+            <span><DisplayCell name={column} value={row[column]} /></span>
+          </td>)}
           {name === 'invoices' && <td><Link className="button" to={'/invoices/' + row.id}>Open invoice</Link></td>}
           {name === 'payments' && <td><button onClick={() => setReceipt(row.id)}>Receipt</button></td>}
+          {name === 'outstanding' && canCollect && <td><Link className="button" to={'/payments?' + new URLSearchParams({ shop: row.id })}>Collect payment</Link></td>}
+          {canOrder && <td><div className="order-row-actions">
+            <button disabled={savingDelivery !== null || deletingOrder !== null} onClick={() => updateDelivery(row)}>
+              {savingDelivery === row.id ? 'Saving…' : row.delivered ? 'Mark as pending' : 'Mark as delivered'}
+            </button>
+            <div className="order-secondary-actions">
+            {query.data?.meta?.order_edit_enabled && (orderEditLock(row)
+              ? <small className="order-edit-lock" aria-label={'Editing locked. ' + orderEditLock(row)}>
+                <Lock size={14} aria-hidden="true" />{orderEditLock(row)}
+              </small>
+              : <Link className="button" aria-label="Edit order" to={'/orders?' + new URLSearchParams({ edit: row.id })}>
+                <Pencil size={15} aria-hidden="true" />Edit
+              </Link>)}
+            {query.data?.meta?.order_delete_enabled && !orderEditLock(row) &&
+              <button className="order-delete error" type="button" aria-label="Delete order" disabled={deletingOrder !== null || savingDelivery !== null}
+                onClick={() => deleteOrder(row)}><Trash2 size={15} aria-hidden="true" />
+                {deletingOrder === row.id ? 'Deleting…' : 'Delete'}
+              </button>}
+            </div>
+          </div></td>}
           {writable && !config.singleton && !config.createOnly && <td className="row-actions">
             {name === 'products' && <Link className="button" to={stockForm(row.id)}><Plus size={16}/> Add stock</Link>}
             <button onClick={() => setEditor(row)}>Edit</button>
@@ -282,10 +380,8 @@ export function Module({ name, search }) {
           </td>}
         </tr>)}</tbody></table></div>
       {!filtered.length && query.isSuccess && <p className="muted">No matching records.</p>}
-      {(query.data?.meta?.total > 25 || page > 1) && !search && <div className="actions pagination">
-        <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span>
-        <button disabled={page * 25 >= (query.data?.meta?.total || 0)} onClick={() => setPage(page + 1)}>Next</button>
-      </div>}
+      {query.isSuccess && <Pagination page={page} size={size} total={total} busy={query.isPlaceholderData}
+        onPage={setPage} onSize={value => { setSize(value); setPage(1) }} />}
     </section>}
   </div>
 }
@@ -293,6 +389,12 @@ export function Module({ name, search }) {
 export function Invoice() {
   const { id } = useParams()
   const query = useData('/invoices/' + id)
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
+  const itemsScroll = useRef(null)
+  useEffect(() => {
+    if (itemsScroll.current) itemsScroll.current.scrollTop = 0
+  }, [id, page, size])
   if (query.isPending) return <Loading label="Loading invoice…" layout="records" />
   if (query.isError) return <p className="error" role="alert">{query.error.message}</p>
   const invoice = query.data.data
@@ -300,10 +402,12 @@ export function Invoice() {
     <section className="panel list-card">
       <div className="list-heading"><h2>{invoice.number}</h2><Link className="button" to="/invoices">All invoices</Link></div>
       <p>{invoice.shop_snapshot.name} · {invoice.shop_snapshot.address}</p>
-      <div className="table-scroll"><table><thead><tr>
+      <div ref={itemsScroll} className="table-scroll" role="region" aria-label="Invoice items" tabIndex={0} data-lenis-prevent><table><thead><tr>
         {['Product', 'HSN', 'Quantity', 'Unit price', 'GST', 'Total'].map(title => <th key={title}>{title}</th>)}
-      </tr></thead><tbody>{invoice.items.map(row => <tr key={row.id}><td>{row.name}</td><td>{row.hsn}</td>
+      </tr></thead><tbody>{invoice.items.slice((page - 1) * size, page * size).map(row => <tr key={row.id}><td>{row.name}</td><td>{row.hsn}</td>
         <td>{Number(row.quantity)}</td><td>{rupees(row.unit_price)}</td><td>{rupees(row.tax)}</td><td>{rupees(row.total)}</td></tr>)}</tbody></table></div>
+      <Pagination page={page} size={size} total={invoice.items.length}
+        onPage={setPage} onSize={value => { setSize(value); setPage(1) }} />
       <p><strong>{rupees(invoice.total)}</strong> total · {rupees(invoice.received)} received · {rupees(invoice.outstanding)} outstanding</p>
     </section>
     <Export title="Invoice PDF" path={'/invoices/' + id + '/pdf'} options />
