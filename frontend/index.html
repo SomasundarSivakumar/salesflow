@@ -8,10 +8,22 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icons/salesflow-192.png">
   <link rel="apple-touch-icon" href="/icons/salesflow-192.png">
+  <link rel="stylesheet" href="/startup.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
-<body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
+<body>
+  <div id="root">
+    <div class="salesflow-startup" role="status">
+      <div class="salesflow-startup-content">
+        <img class="salesflow-startup-logo" src="/icons/salesflow-192.png" width="192" height="192" alt="">
+        <strong class="salesflow-startup-name">SalesFlow</strong>
+        <span class="salesflow-startup-status">Loading…</span>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
 </html>
 

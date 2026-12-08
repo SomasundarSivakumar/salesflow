@@ -4,6 +4,7 @@ import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { api, supabase } from './services/api'
 import Loading from './components/Loading'
+import { FeedbackProvider } from './components/Feedback'
 import './styles/app.css'
 
 const Workspace = lazy(() => import('./layouts/Workspace'))
@@ -47,6 +48,6 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<StrictMode><QueryClientProvider client={client}>
-  <BrowserRouter><Suspense fallback={<Loading layout="screen" />}><App /></Suspense></BrowserRouter>
+  <BrowserRouter><FeedbackProvider><Suspense fallback={<Loading layout="screen" />}><App /></Suspense></FeedbackProvider></BrowserRouter>
 </QueryClientProvider></StrictMode>)
 

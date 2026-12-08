@@ -1,0 +1,41 @@
+body { margin: 0; }
+
+.salesflow-startup {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 42%, #e9dff6, #f6f4fa 60%);
+  color: #433363;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+.salesflow-startup-content {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+  perspective: 550px;
+}
+
+.salesflow-startup-logo {
+  width: clamp(96px, 28vw, 136px);
+  height: auto;
+  display: block;
+  border-radius: 25%;
+  box-shadow: 0 14px 28px #33214e40;
+  animation: salesflow-logo-float 1.8s ease-in-out infinite alternate;
+}
+
+.salesflow-startup-name { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 800; letter-spacing: -.05em; }
+.salesflow-startup-status { color: #655876; font-size: .86rem; }
+
+@keyframes salesflow-logo-float {
+  from { transform: translateY(2px) rotateX(7deg) rotateY(-9deg); }
+  to { transform: translateY(-7px) rotateX(-5deg) rotateY(7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .salesflow-startup-logo { animation: none; }
+}

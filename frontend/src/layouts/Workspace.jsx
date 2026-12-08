@@ -9,7 +9,6 @@ import { supabase } from '../services/api'
 import { useUI } from '../stores/ui'
 import { Invoice, Module, modules } from '../pages/Modules'
 import Loading from '../components/Loading'
-import { FeedbackProvider } from '../components/Feedback'
 import NotificationBell from '../components/NotificationBell'
 
 const Dashboard = lazy(() => import('../pages/Dashboard'))
@@ -63,7 +62,6 @@ export default function Workspace({ organization, organizations, onSelect, email
     return () => context.revert()
   }, [location.pathname, enteringOrder])
   return <OrganizationContext.Provider value={organization}>
-    <FeedbackProvider>
     <div className={ui.collapsed ? 'workspace compact' : 'workspace'}>
       <button type="button" className={menuOpen ? 'scrim open' : 'scrim'} tabIndex={menuOpen ? 0 : -1}
         onClick={closeMenu} aria-label="Close navigation" />
@@ -109,7 +107,6 @@ export default function Workspace({ organization, organizations, onSelect, email
         </main>
       </div>
     </div>
-    </FeedbackProvider>
   </OrganizationContext.Provider>
 }
 

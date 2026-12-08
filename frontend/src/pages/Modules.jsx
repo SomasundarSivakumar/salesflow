@@ -396,7 +396,9 @@ export function Module({ name, search }) {
           {writable && !config.singleton && !config.createOnly && <td className="row-actions">
             {name === 'products' && <Link className="button" to={stockForm(row.id)}><Plus size={16}/> Add stock</Link>}
             <button onClick={() => setEditor(row)}>Edit</button>
-            {config.archive && <button onClick={() => archive(row)} aria-label="Archive"><Trash2 size={16}/></button>}
+            {config.archive && <button type="button" className="error" onClick={() => archive(row)}>
+              <Trash2 size={16} aria-hidden="true" /> Archive
+            </button>}
           </td>}
         </tr>)}</tbody></table></div>
       {!filtered.length && query.isSuccess && <p className="muted">No matching records.</p>}

@@ -324,13 +324,16 @@ td.row-actions { flex-wrap: nowrap; }
 .auth-card { width: min(100%, 425px); padding: 30px; }
 .auth-card h1 { font-size: 3rem; margin: 15px 0 20px; }
 .auth-card form { display: grid; gap: 13px; }
-.loading-screen { min-height: 100dvh; display: grid; place-items: center; padding: 18px; background: var(--page); }
+.auth-entrance { background: radial-gradient(ellipse at 50% 37%, #e8ddf6, var(--page) 68%); }
+.auth-entrance .auth-card { animation: auth-card-enter .42s cubic-bezier(.22,.75,.3,1) both; }
+.auth-brand { display: flex; align-items: center; gap: 14px; perspective: 420px; }
+.auth-brand .salesflow-startup-logo { width: 60px; flex-shrink: 0; }
+.auth-brand strong { font-size: 1.3rem; letter-spacing: -.04em; }
+.auth-entrance input, .auth-entrance button { min-height: 44px; }
+@keyframes auth-card-enter { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 .loading-caption {
   display: flex; align-items: center; gap: 10px; width: fit-content;
   color: var(--muted); font-size: .86rem; font-weight: 700; padding: 10px 0;
-}
-.loading-screen .loading-caption {
-  padding: 16px 22px; background: var(--card); border-radius: 16px; box-shadow: var(--shadow);
 }
 .loading-spinner {
   display: inline-block; flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%;
