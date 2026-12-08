@@ -20,15 +20,12 @@ body { margin: 0; }
 }
 
 .salesflow-startup-logo {
-  width: clamp(96px, 28vw, 136px);
+  width: clamp(200px, 42vw, 330px);
   height: auto;
   display: block;
-  border-radius: 25%;
-  box-shadow: 0 14px 28px #33214e40;
   animation: salesflow-logo-float 1.8s ease-in-out infinite alternate;
 }
 
-.salesflow-startup-name { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 800; letter-spacing: -.05em; }
 .salesflow-startup-status { color: #655876; font-size: .86rem; }
 
 @keyframes salesflow-logo-float {

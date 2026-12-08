@@ -33,10 +33,7 @@ export default function Auth({ recovery, onRecovered }) {
     }
   }
   return <main className="auth-shell auth-entrance"><section className="panel auth-card">
-    <div className="auth-brand">
-      <img className="salesflow-startup-logo" src="/icons/salesflow-192.png" width="192" height="192" alt="" />
-      <strong>SalesFlow</strong>
-    </div>
+    <img className="auth-brand" src="/icons/salesflow-logo.png" width="2172" height="724" alt="SalesFlow" />
     <h1>{headings[screen]}</h1>
     {!supabase ? <p>Set the Supabase URL and public key in the frontend environment to connect SalesFlow.</p>
       : <form onSubmit={handleSubmit(submit)} aria-busy={isSubmitting}>

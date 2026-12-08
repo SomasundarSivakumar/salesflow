@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowRightFromLine, Bell, Boxes, ChartNoAxesCombined, ClipboardList, Coins, FileSpreadsheet,
-  LayoutDashboard, Menu, Package, Plus, Receipt, Search, Settings, Store, Target, Users } from 'lucide-react'
+  LayoutDashboard, Menu, Package, Palette, Plus, Receipt, Search, Settings, Store, Target, Users } from 'lucide-react'
 import gsap from 'gsap'
 import Lenis from 'lenis'
 import { OrganizationContext, useRealtime } from '../hooks/data'
@@ -10,8 +10,10 @@ import { useUI } from '../stores/ui'
 import { Invoice, Module, modules } from '../pages/Modules'
 import Loading from '../components/Loading'
 import NotificationBell from '../components/NotificationBell'
+import Appearance from '../pages/Appearance'
 
 const Dashboard = lazy(() => import('../pages/Dashboard'))
+
 const groups = [
   ['Home', [['Dashboard', '/', LayoutDashboard], ['Notifications', '/notifications', Bell]]],
   ['Sales', [['Orders', '/orders', ClipboardList], ['Invoices', '/invoices', Receipt], ['Payments', '/payments', Coins],
@@ -19,13 +21,15 @@ const groups = [
   ['Catalog', [['Products', '/products', Package], ['Categories', '/categories', Boxes],
     ['Shops', '/shops', Store], ['Shop prices', '/shop-prices', Coins], ['Inventory', '/inventory', Boxes]]],
   ['Administration', [['Reports', '/reports', FileSpreadsheet], ['Tax rates', '/taxes', Receipt],
-    ['Users', '/users', Users], ['Company settings', '/settings', Settings], ['Profile', '/profile', Users]]],
+    ['Users', '/users', Users], ['Company settings', '/settings', Settings], ['Profile', '/profile', Users],
+    ['Appearance', '/appearance', Palette]]],
 ]
 
 export default function Workspace({ organization, organizations, onSelect, email }) {
   useRealtime(organization.id)
   const ui = useUI()
   const location = useLocation()
+  const choosingTheme = location.pathname === '/appearance'
   const orderParams = new URLSearchParams(location.search)
   const enteringOrder = organization.role !== 'Accountant' && location.pathname === '/orders'
     && (orderParams.has('new') || orderParams.has('edit'))
@@ -36,8 +40,6 @@ export default function Workspace({ organization, organizations, onSelect, email
   const menuButton = useRef(null)
   const { menuOpen, closeMenu } = ui
   const admin = ['Admin', 'Super Admin'].includes(organization.role)
-  const brandWords = organization.name.trim().replace(/([a-z])([A-Z])/g, '$1 $2').split(/\s+/)
-  const brandInitials = brandWords.slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
   const allowed = path => (organization.role !== 'Salesperson' || !['/payments', '/reports'].includes(path))
     && (admin || path !== '/users')
   useEffect(() => {
@@ -66,8 +68,8 @@ export default function Workspace({ organization, organizations, onSelect, email
       <button type="button" className={menuOpen ? 'scrim open' : 'scrim'} tabIndex={menuOpen ? 0 : -1}
         onClick={closeMenu} aria-label="Close navigation" />
       <aside id="workspace-navigation" aria-label="Main navigation" className={menuOpen ? 'sidebar open' : 'sidebar'}>
-        <Link className="brand" to="/" aria-label={organization.name + ' dashboard'} title={organization.name} onClick={ui.closeMenu}>
-          <span className="monogram brand-mark" aria-hidden="true">{brandInitials}</span>
+        <Link className="brand" to="/" aria-label={'SalesFlow dashboard for ' + organization.name} title={organization.name} onClick={ui.closeMenu}>
+          <span className="brand-mark"><img src="/icons/salesflow-logo.png" width="2172" height="724" alt="" /></span>
           <span className="side-text brand-name">{organization.name}</span>
         </Link>
         <nav data-lenis-prevent tabIndex={0} aria-label="SalesFlow sections">{groups.map(([name, links]) => <section key={name}>
@@ -91,7 +93,7 @@ export default function Workspace({ organization, organizations, onSelect, email
           {organizations.length > 1 && <select aria-label="Organization" value={organization.id} onChange={e => onSelect(e.target.value)}>
             {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>}
-          {!enteringOrder && <label className="toolbar-search"><Search size={18}/><input aria-label="Search this page" placeholder="Search this page…"
+          {!enteringOrder && !choosingTheme && <label className="toolbar-search"><Search size={18} aria-hidden="true"/><input aria-label="Search this page" placeholder="Search this page…"
             value={search} onChange={event => setSearch(event.target.value)} /></label>}
           {!enteringOrder && organization.role !== 'Accountant' && <Link className="primary new-order" to="/orders?new=1"><Plus size={16}/> New order</Link>}
           <NotificationBell onNavigate={() => setSearch('')} />
@@ -99,6 +101,7 @@ export default function Workspace({ organization, organizations, onSelect, email
         <main ref={content} className="main">
           <Suspense fallback={<Loading label="Loading page…" layout="dashboard" />}><Routes>
             <Route index element={<Dashboard search={search} />} />
+            <Route path="appearance" element={<Appearance />} />
             <Route path="invoices/:id" element={<Invoice />} />
             {Object.keys(modules).filter(name => allowed('/' + name)).map(name =>
               <Route key={name} path={name} element={<Module key={name} name={name} search={search} />} />)}

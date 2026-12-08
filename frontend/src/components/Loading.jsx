@@ -1,8 +1,7 @@
 export default function Loading({ label = 'Loading…', layout = 'inline' }) {
   if (layout === 'screen') return <div className="salesflow-startup" role="status">
     <div className="salesflow-startup-content">
-      <img className="salesflow-startup-logo" src="/icons/salesflow-192.png" width="192" height="192" alt="" />
-      <strong className="salesflow-startup-name">SalesFlow</strong>
+      <img className="salesflow-startup-logo" src="/icons/salesflow-logo.png" width="2172" height="724" alt="SalesFlow" />
       <span className="salesflow-startup-status">{label}</span>
     </div>
   </div>

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { api, supabase } from './services/api'
 import Loading from './components/Loading'
 import { FeedbackProvider } from './components/Feedback'
+import './stores/theme'
 import './styles/app.css'
 
 const Workspace = lazy(() => import('./layouts/Workspace'))
@@ -39,7 +40,8 @@ function App() {
   const organizations = account.data?.data.organizations ?? []
   const organization = organizations.find(item => item.id === selected) || organizations[0]
   if (!organization) return <main className="auth-shell"><section className="auth-card panel">
-    <h1>SalesFlow</h1><p role="status">{account.error?.message || 'Your account has no active organization membership.'}</p>
+    <h1><img className="auth-brand" src="/icons/salesflow-logo.png" width="2172" height="724" alt="SalesFlow" /></h1>
+    <p role="status">{account.error?.message || 'Your account has no active organization membership.'}</p>
     {account.isError && <button className="primary" onClick={() => account.refetch()}>Retry</button>}
     <button className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
   </section></main>
